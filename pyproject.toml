@@ -6,6 +6,7 @@ dependencies = [
     "altair>=6.1.0",
     "detoxify>=0.5.2",
     "marimo>=0.23.6",
+    "openai>=1.55.0",
     "pandas>=3.0.3",
     "polars>=1.40.1",
     "pyarrow>=24.0.0",

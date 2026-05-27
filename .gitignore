@@ -7,3 +7,4 @@ __marimo__/
 data/*.parquet
 data/*.jsonl
 data/retrieval/
+runs/

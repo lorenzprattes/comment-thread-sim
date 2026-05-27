@@ -1,6 +1,6 @@
 # cmss-project
 
-Preliminary version for the CMSS Project. Data is supplied as parquet files under `data/parquet/` and is tracked with Git LFS.
+Preliminary version for the CMSS Project. Data is supplied as parquet files under `data/parquet/` and is tracked with Git LFS. Has a barebone agent-based simulation thing in `simulation/` that lets LLM agents post and comment on a feed seeded from real reddit data.
 
 ## Requirements
 
@@ -47,3 +47,29 @@ The analysis is done in marimo notebooks, because marimo is not such a pain in t
 ```bash
 uv run marimo edit analysis.py
 ```
+
+## Running the simulation
+
+The sim picks the top n most active users in a time window and lets each one decide every tick wether to post or comment, by aksing an LLM. Decisions get logged to `runs/<sub>/<run_id>/decision_log.jsonl`.
+
+I took the formatting/strucutre of activations/prompts from previous projects, and simplified as much as i could. Activation works based on a bernoulli trial for each agent at evey tick informed by their hourly activations divided by ticks per hour.
+
+You need an openrouter key (or any openai compatible endpoint) before running. copy `.env.example` to `.env` and fill it in, or just export the var in your shell.
+
+```bash
+uv run python -m simulation.run \
+  --subreddit whowouldwin \
+  --seed-start 2022-06-01 --seed-end 2022-06-08 \
+  --days 7 --max-agents 50
+```
+
+if you wanna test the ting without burning api credits, swap the llm for the stub:
+
+```bash
+uv run python -m simulation.run ... --llm echo
+```
+
+other flags worth knowing: `--profile-start/--profile-end` to build agent profiles from a different window than the seed, `--ticks-per-day` (default 288 = 5min ticks), `--max-retries` for llm parse failures.
+
+
+also if you want to multithread use `--max-concurrent`, only pays off with lots of agents (think more than 5), otherwise it is just sequential as we only activate
