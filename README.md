@@ -48,7 +48,7 @@ The analysis is done in marimo notebooks, because marimo is not such a pain in t
 uv run marimo edit analysis.py
 ```
 
-## Running the simulation
+## Running the simulation (old)
 
 The sim picks the top n most active users in a time window and lets each one decide every tick wether to post or comment, by aksing an LLM. Decisions get logged to `runs/<sub>/<run_id>/decision_log.jsonl`.
 
@@ -70,6 +70,22 @@ uv run python -m simulation.run ... --llm echo
 ```
 
 other flags worth knowing: `--profile-start/--profile-end` to build agent profiles from a different window than the seed, `--ticks-per-day` (default 288 = 5min ticks), `--max-retries` for llm parse failures.
-
-
 also if you want to multithread use `--max-concurrent`, only pays off with lots of agents (think more than 5), otherwise it is just sequential as we only activate
+
+# Running the new sim: (new)
+
+
+- create thread roster
+uv run python -m experiment.sample_threads --subreddit whowouldwin
+
+- Test run (echo backend, 3 threads):
+uv run python -m experiment.run_experiment --backend echo --limit 3
+
+- fr run (vLLM, a server up locally, openai api tbd):
+uv run python -m experiment.run_experiment --backend vllm --reps 2
+Output lands in runs/experiment/<timestamp>/ 
+
+
+
+
+
