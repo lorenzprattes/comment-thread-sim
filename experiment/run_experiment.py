@@ -57,6 +57,10 @@ def _build_llm(args):
             api_key="dummy",  # vLLM ignores it
             temperature=args.temperature,
             max_tokens=args.max_tokens,
+            repetition_penalty=args.repetition_penalty,
+            frequency_penalty=args.frequency_penalty,
+            presence_penalty=args.presence_penalty,
+            chat_template_kwargs={"enable_thinking": False} if args.no_think else None,
         )
     raise ValueError(args.backend)
 
@@ -103,6 +107,10 @@ def main() -> None:
     ap.add_argument("--base-url", default=None)
     ap.add_argument("--temperature", type=float, default=1.0)
     ap.add_argument("--max-tokens", type=int, default=512)
+    ap.add_argument("--repetition-penalty", type=float, default=None, help="vLLM repetition_penalty (e.g. 1.2); curbs verbatim looping")
+    ap.add_argument("--frequency-penalty", type=float, default=0.0)
+    ap.add_argument("--presence-penalty", type=float, default=0.0)
+    ap.add_argument("--no-think", action="store_true", help="disable Qwen3-style thinking via chat_template_kwargs")
     ap.add_argument("--max-sim-length", type=int, default=None, help="cap simulated post-seed comments per thread (default: none — match real thread length)")
     ap.add_argument("--thread-head", type=int, default=15, help="comments kept from the start of the thread shown to agents")
     ap.add_argument("--thread-tail", type=int, default=15, help="comments kept from the end of the thread shown to agents")
@@ -215,6 +223,11 @@ def main() -> None:
         "backend": args.backend,
         "model": args.model or (VLLM_DEFAULT_MODEL if args.backend == "vllm" else "default"),
         "seed_n": seed_n,
+        "temperature": args.temperature,
+        "repetition_penalty": args.repetition_penalty,
+        "frequency_penalty": args.frequency_penalty,
+        "presence_penalty": args.presence_penalty,
+        "no_think": args.no_think,
         "max_sim_length": args.max_sim_length,
         "thread_head": args.thread_head,
         "thread_tail": args.thread_tail,

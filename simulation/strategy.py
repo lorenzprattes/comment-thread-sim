@@ -25,11 +25,25 @@ def strip_think(text: str) -> str:
     return text.strip()
 
 
+_TAG_RE = re.compile(r"</?(?:reply|target|feed|action)>", re.IGNORECASE)
+_TARGET_BLOCK_RE = re.compile(r"<target>.*?</target>", re.DOTALL | re.IGNORECASE)
+
+
 def parse_reply(text: str, flat_comments: list[Comment]) -> tuple[Comment | None, str]:
     target_m = re.search(r"<target>(.*?)</target>", text, re.DOTALL)
     target_str = target_m.group(1).strip() if target_m else "[root]"
-    reply_m = re.search(r"<reply>(.*?)</reply>", text, re.DOTALL)
-    body = reply_m.group(1).strip() if reply_m else ""
+
+    # Body = everything after the LAST <reply> open tag. Using the last tag (rather
+    # than a non-greedy <reply>...</reply>) makes us robust to models that nest the
+    # template (e.g. Mistral emitting <reply><target>..</target><reply>..) or that
+    # get truncated before the closing </reply>.
+    if re.search(r"<reply>", text, re.IGNORECASE):
+        body = re.split(r"<reply>", text, flags=re.IGNORECASE)[-1]
+    else:
+        body = text
+    # Drop any stray/nested structural tags and leftover target blocks.
+    body = _TARGET_BLOCK_RE.sub("", body)
+    body = _TAG_RE.sub("", body).strip()
     return _resolve_target(target_str, flat_comments), body
 
 

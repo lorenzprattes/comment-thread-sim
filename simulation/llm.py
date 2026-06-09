@@ -26,11 +26,24 @@ class OpenAIClient:
         api_key: str | None = None,
         temperature: float = 1.0,
         max_tokens: int = 1024,
+        repetition_penalty: float | None = None,
+        frequency_penalty: float = 0.0,
+        presence_penalty: float = 0.0,
+        chat_template_kwargs: dict | None = None,
     ) -> None:
 
         self.model = model or os.environ.get("LLM_MODEL", DEFAULT_OPENROUTER_MODEL)
         self.temperature = temperature
         self.max_tokens = max_tokens
+        # repetition_penalty is a vLLM extension (passed via extra_body); the
+        # frequency/presence penalties are standard OpenAI params. All curb the
+        # verbatim-looping degeneration seen in penalty-free runs.
+        self.repetition_penalty = repetition_penalty
+        self.frequency_penalty = frequency_penalty
+        self.presence_penalty = presence_penalty
+        # vLLM passthrough for chat-template controls, e.g. Qwen3's
+        # {"enable_thinking": False} to suppress the <think> reasoning block.
+        self.chat_template_kwargs = chat_template_kwargs
 
         resolved_base = base_url or os.environ.get("OPENAI_BASE_URL", DEFAULT_OPENROUTER_BASE_URL)
         resolved_key = api_key or os.environ.get("OPENAI_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
@@ -42,11 +55,20 @@ class OpenAIClient:
         self._client = OpenAI(base_url=resolved_base, api_key=resolved_key)
 
     def chat(self, messages: list[dict[str, str]]) -> str:
+        extra_body: dict = {}
+        if self.repetition_penalty is not None:
+            extra_body["repetition_penalty"] = self.repetition_penalty
+        if self.chat_template_kwargs is not None:
+            extra_body["chat_template_kwargs"] = self.chat_template_kwargs
+        extra_body = extra_body or None
         resp = self._client.chat.completions.create(
             model=self.model,
             messages=messages,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            frequency_penalty=self.frequency_penalty,
+            presence_penalty=self.presence_penalty,
+            extra_body=extra_body,
         )
         content = resp.choices[0].message.content
         if content is None:
