@@ -8,3 +8,4 @@ data/*.parquet
 data/*.jsonl
 data/retrieval/
 runs/
+git-lfs-3.5.1/
