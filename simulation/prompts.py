@@ -1,37 +1,17 @@
-"""This file sotres the pormpts for the LLMs.
-
-Turn 1: ask the user what they do next. The model can do either:
-    <action>post</action> + <generated_post>...</generated_post>
-    or
-    <action>comment</action> + <feed>F<n></feed>
-
-Turn 2 (if decided to comment): show the thread and get <target> + <reply>.
-"""
+"""Prompts for the thread simulation LLM calls"""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .core import truncate
+
 if TYPE_CHECKING:
-    from .core import Comment, Post, User, UserTrace, WorldState
+    from .core import Comment, Post, User, UserTrace
 
 
 ITEM_CHAR_CAP = 600
-
-ACTION_INSTRUCTION = (
-    "Decide what this user does next. Output ONLY valid XML, nothing else.\n"
-    "\n"
-    "If posting:\n"
-    "<action>post</action>\n"
-    "<generated_post>\n"
-    "<title>...</title>\n"
-    "<body>...</body>\n"
-    "</generated_post>\n"
-    "\n"
-    "If commenting on a feed post:\n"
-    "<action>comment</action>\n"
-    "<feed>F3</feed>"
-)
+TRACE_PARENT_CAP = 120
 
 REPLY_INSTRUCTION = (
     "Write the comment this user adds to the thread. "
@@ -41,30 +21,13 @@ REPLY_INSTRUCTION = (
 )
 
 
-def _truncate(text: str, cap: int = ITEM_CHAR_CAP) -> str:
-    text = text.strip()
-    if len(text) <= cap:
-        return text
-    return text[:cap].rstrip() + "..."
-
-
 def _format_trace(trace: UserTrace, index: int, default_sub: str) -> str:
-    sub = trace.subreddit or default_sub
-    sub_part = f"r/{sub} · " if sub else ""
-    text = _truncate(trace.text)
+    sub_part = f"r/{default_sub} · " if default_sub else ""
+    text = truncate(trace.text, ITEM_CHAR_CAP)
     if trace.is_post:
         return f'[P{index}] {sub_part}"{text}"'
-    parent = f' (re: "{_truncate(trace.parent_context, 120)}")' if trace.parent_context else ""
+    parent = f' (re: "{truncate(trace.parent_context, TRACE_PARENT_CAP)}")' if trace.parent_context else ""
     return f'[P{index}] {sub_part}"{text}"{parent}'
-
-
-def _format_feed_post(post: Post, index: int, subreddit: str, n_comments: int) -> str:
-    sub_part = f"r/{subreddit}" if subreddit else ""
-    author = f"u/{post.author}" if post.author else ""
-    comments_part = f"{n_comments} comments" if n_comments else ""
-    meta = " · ".join(p for p in (sub_part, author, comments_part) if p)
-    body = _truncate(f"{post.title}\n{post.body}".strip())
-    return f'[F{index}] {meta} · "{body}"' if meta else f'[F{index}] "{body}"'
 
 
 def _render_history(user: User, subreddit: str) -> str:
@@ -76,63 +39,60 @@ def _render_history(user: User, subreddit: str) -> str:
     )
 
 
-def _render_feed(feed: list[Post], world: WorldState, subreddit: str) -> str:
-    if not feed:
-        return "(empty)"
-    return "\n".join(
-        _format_feed_post(p, i, subreddit, world.comment_count(p.post_id))
-        for i, p in enumerate(feed, start=1)
-    )
+# Thread elision: keep the first THREAD_HEAD and last THREAD_TAIL comments and
+# drop the middle. Bounds the prompt so it never blows the context window
+THREAD_HEAD = 15
+THREAD_TAIL = 15
 
 
-def _walk_thread(comments: list[Comment], post_id: str) -> list[tuple[Comment, int]]:
-    children: dict[str, list[Comment]] = {}
-    for c in comments:
-        children.setdefault(c.parent_id, []).append(c)
-    out: list[tuple[Comment, int]] = []
+def _comment_depths(comments: list[Comment]) -> dict[str, int]:
+    """Reply depth of each comment (1 = top-level), over the full thread."""
+    by_id = {c.comment_id: c for c in comments}
+    memo: dict[str, int] = {}
 
-    def walk(parent_id: str, depth: int) -> None:
-        for child in children.get(parent_id, []):
-            out.append((child, depth))
-            walk(child.comment_id, depth + 1)
+    def depth(cid: str) -> int:
+        if cid in memo:
+            return memo[cid]
+        c = by_id.get(cid)
+        parent = c.parent_id if c else None
+        memo[cid] = 1 if (parent is None or parent not in by_id) else 1 + depth(parent)
+        return memo[cid]
 
-    walk(post_id, 1)
-    return out
+    return {c.comment_id: depth(c.comment_id) for c in comments}
 
 
-def _render_thread(post: Post, comments: list[Comment], subreddit: str) -> tuple[str, list[Comment]]:
+def _render_thread(
+    post: Post,
+    comments: list[Comment],
+    subreddit: str,
+    head: int = THREAD_HEAD,
+    tail: int = THREAD_TAIL,
+) -> tuple[str, list[Comment]]:
     sub_part = f"r/{subreddit} · " if subreddit else ""
     lines = ["<thread>", f'[root] {sub_part}u/{post.author} · "{post.title}"']
     if post.body and post.body.strip():
-        lines.append(f'"{_truncate(post.body)}"')
+        lines.append(f'"{truncate(post.body, ITEM_CHAR_CAP)}"')
 
-    dfs = _walk_thread(comments, post.post_id)
+    # chronological order (comments accumulate in time); elide the middle
+    n = len(comments)
+    if n <= head + tail:
+        visible = list(comments)
+        gap_at = -1
+    else:
+        visible = list(comments[:head]) + list(comments[-tail:])
+        gap_at = head  # placeholder goes before the tail block
+
+    depths = _comment_depths(comments)
     flat: list[Comment] = []
-    for i, (comment, depth) in enumerate(dfs, start=1):
+    for zero_i, comment in enumerate(visible):
+        if zero_i == gap_at:
+            lines.append(f"[+{n - head - tail} comments]")
         flat.append(comment)
-        indent = "  " * depth
-        lines.append(f'{indent}[C{i}] u/{comment.author} · "{_truncate(comment.body)}"')
+        indent = "  " * depths.get(comment.comment_id, 1)
+        lines.append(f'{indent}[C{zero_i + 1}] u/{comment.author} · "{truncate(comment.body, ITEM_CHAR_CAP)}"')
     lines.append("</thread>")
     return "\n".join(lines), flat
 
-
-def build_action_messages(
-    user: User,
-    feed: list[Post],
-    world: WorldState,
-    subreddit: str,
-) -> list[dict[str, str]]:
-    sub_label = f"r/{subreddit}" if subreddit else "this subreddit"
-    history = _render_history(user, subreddit)
-    feed_block = _render_feed(feed, world, subreddit)
-
-    user_msg = (
-        f"You are u/{user.username}, a user of {sub_label}.\n\n"
-        f"You have posted:\n{history}\n\n"
-        f"Recent feed:\n{feed_block}\n\n"
-        f"{ACTION_INSTRUCTION}"
-    )
-    return [{"role": "user", "content": user_msg}]
 
 
 def build_reply_messages(
@@ -140,8 +100,10 @@ def build_reply_messages(
     post: Post,
     comments: list[Comment],
     subreddit: str,
+    thread_head: int = THREAD_HEAD,
+    thread_tail: int = THREAD_TAIL,
 ) -> tuple[list[dict[str, str]], list[Comment]]:
-    thread_block, flat_comments = _render_thread(post, comments, subreddit)
+    thread_block, flat_comments = _render_thread(post, comments, subreddit, thread_head, thread_tail)
     sub_label = f"r/{subreddit}" if subreddit else "this subreddit"
     history = _render_history(user, subreddit)
 
