@@ -79,7 +79,7 @@ class ThreadSimulation:
         }
 
     def run(self) -> list[SimComment]:
-        # attrition accounting, written to thread_stats.parquet by the runner
+        # attrition logs, written to thread_stats.parquet by the runner
         self.stats = {
             "events": len(self.author_sequence),
             "generated": 0,

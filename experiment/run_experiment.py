@@ -100,7 +100,7 @@ def _make_seed_comment(row: dict) -> Comment:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--subreddit", default="whowouldwin")
-    ap.add_argument("--roster", default=None, help="roster parquet (default experiment/roster_<sub>.parquet)")
+    ap.add_argument("--sample", default=None, help="sample parquet (default experiment/sample_<sub>.parquet)")
     ap.add_argument("--reps", type=int, default=2)
     ap.add_argument("--backend", default="echo", choices=("echo", "vllm"))
     ap.add_argument("--model", default=None)
@@ -118,16 +118,16 @@ def main() -> None:
     ap.add_argument("--max-concurrent", type=int, default=16, help="parallel thread x rep runs")
     ap.add_argument("--max-trace-posts", type=int, default=10)
     ap.add_argument("--max-trace-comments", type=int, default=20)
-    ap.add_argument("--limit", type=int, default=None, help="only first K roster threads (debug)")
+    ap.add_argument("--limit", type=int, default=None, help="only first K sample threads (debug)")
     ap.add_argument("--output-root", default=str(PROJECT_ROOT / "runs" / "experiment"))
     ap.add_argument("--run-id", default=None)
     args = ap.parse_args()
 
-    roster_path = args.roster or (PROJECT_ROOT / "experiment" / f"roster_{args.subreddit}.parquet")
-    roster = pl.read_parquet(roster_path)
+    sample_path = args.sample or (PROJECT_ROOT / "experiment" / f"sample_{args.subreddit}.parquet")
+    sample = pl.read_parquet(sample_path)
     if args.limit:
-        roster = roster.head(args.limit)
-    seed_n = int(roster["seed_n"][0])
+        sample = sample.head(args.limit)
+    seed_n = int(sample["seed_n"][0])
 
     print(f"Loading {args.subreddit} data + profiles...")
     comments = load_scored_comments(args.subreddit)
@@ -140,7 +140,7 @@ def main() -> None:
 
     # build the (thread x rep) job list
     jobs = []
-    for r in roster.iter_rows(named=True):
+    for r in sample.iter_rows(named=True):
         for rep in range(args.reps):
             jobs.append((r, rep))
 
@@ -222,8 +222,8 @@ def main() -> None:
 
     metadata = {
         "subreddit": args.subreddit,
-        "roster": str(roster_path),
-        "n_threads": roster.height,
+        "sample": str(sample_path),
+        "n_threads": sample.height,
         "reps": args.reps,
         "backend": args.backend,
         "model": args.model or (VLLM_DEFAULT_MODEL if args.backend == "vllm" else "default"),

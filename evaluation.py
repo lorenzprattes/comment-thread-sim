@@ -28,7 +28,7 @@ def config():
     FIG_DIR = PROJECT_ROOT / "report" / "figures"
 
     SUBREDDIT = "whowouldwin"
-    SAMPLE = PROJECT_ROOT / "experiment" / f"roster_{SUBREDDIT}_v2.parquet"
+    SAMPLE = PROJECT_ROOT / "experiment" / f"sample_{SUBREDDIT}.parquet"
     RUNS = {
         "Mistral-Small-3.2-24B": PROJECT_ROOT / "runs" / "experiment" / "mistral-small-3.2-24b_v2",
         "Qwen3.6-27B": PROJECT_ROOT / "runs" / "experiment" / "qwen3.6-27b_v2",

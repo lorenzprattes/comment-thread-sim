@@ -45,7 +45,7 @@ def assign_brackets(table: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def sample_roster(table: pl.DataFrame, per_bracket: int, rng_seed: int) -> pl.DataFrame:
+def sample_threads(table: pl.DataFrame, per_bracket: int, rng_seed: int) -> pl.DataFrame:
     rng = np.random.default_rng(rng_seed)
     parts = []
     for b in BRACKETS:
@@ -72,16 +72,16 @@ def main() -> None:
     print(f"{args.subreddit}: {len(table)} eligible threads "
           f"(>= {args.seed_n + args.outcome_window} comments)")
 
-    roster = sample_roster(table, args.per_bracket, args.rng_seed).with_columns(
+    sample = sample_threads(table, args.per_bracket, args.rng_seed).with_columns(
         pl.lit(args.subreddit).alias("subreddit"),
         pl.lit(args.seed_n).alias("seed_n"),
         pl.lit(args.outcome_window).alias("outcome_window"),
     )
 
-    out_path = args.out or (PROJECT_ROOT / "experiment" / f"roster_{args.subreddit}.parquet")
-    roster.write_parquet(out_path)
-    print(roster.group_by("seed_bracket").len().sort("seed_bracket"))
-    print(f"Sampled {len(roster)} threads -> {out_path}")
+    out_path = args.out or (PROJECT_ROOT / "experiment" / f"sample_{args.subreddit}.parquet")
+    sample.write_parquet(out_path)
+    print(sample.group_by("seed_bracket").len().sort("seed_bracket"))
+    print(f"Sampled {len(sample)} threads -> {out_path}")
 
 
 if __name__ == "__main__":
