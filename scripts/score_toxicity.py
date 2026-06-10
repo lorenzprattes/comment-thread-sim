@@ -1,10 +1,11 @@
-"""score comments with detoxify on multiple gpus.
+"""score comments with detoxify.
 
 Usage:  uv run python scripts/score_toxicity.py
+        uv run python scripts/score_toxicity.py --device cpu
 """
 
+import argparse
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import polars as pl
@@ -14,19 +15,9 @@ from detoxify import Detoxify
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data" / "parquet"
 SCORES_DIR = DATA_DIR / "scores"
-GPU_IDS = [0, 1, 2, 3, 4]
 BATCH_SIZE = 512
 
 TOXICITY_COLS = ["toxicity", "severe_toxicity", "obscene", "threat", "insult", "identity_attack"]
-
-
-def load_models() -> list[Detoxify]:
-    models = []
-    for gpu_id in GPU_IDS:
-        print(f"  Loading model on GPU {gpu_id}...")
-        m = Detoxify("original", device=f"cuda:{gpu_id}")
-        models.append(m)
-    return models
 
 
 def score_batch(model: Detoxify, texts: list[str]) -> dict[str, list[float]]:
@@ -36,31 +27,13 @@ def score_batch(model: Detoxify, texts: list[str]) -> dict[str, list[float]]:
     return {k: (v if isinstance(v, list) else [v]) for k, v in results.items()}
 
 
-def score_all(models: list[Detoxify], ids: list[str], texts: list[str]) -> pl.DataFrame:
-    n = len(texts)
-    batches = [(i, min(i + BATCH_SIZE, n)) for i in range(0, n, BATCH_SIZE)]
-
-    all_results: list[tuple[int, list[str], dict]] = [None] * len(batches)  # type: ignore
-
-    def process_batch(batch_idx: int, start: int, end: int, model: Detoxify):
-        b_ids = ids[start:end]
-        b_texts = texts[start:end]
-        scores = score_batch(model, b_texts)
-        all_results[batch_idx] = (batch_idx, b_ids, scores)
-
-    with ThreadPoolExecutor(max_workers=len(models)) as executor:
-        futures = []
-        for batch_idx, (start, end) in enumerate(batches):
-            model = models[batch_idx % len(models)]
-            futures.append(executor.submit(process_batch, batch_idx, start, end, model))
-        for f in futures:
-            f.result()
-
-    # Reassemble in order
+def score_all(model: Detoxify, ids: list[str], texts: list[str]) -> pl.DataFrame:
     out_ids: list[str] = []
     out_scores: dict[str, list[float]] = {c: [] for c in TOXICITY_COLS}
-    for _, b_ids, scores in all_results:
-        out_ids.extend(b_ids)
+    for start in range(0, len(texts), BATCH_SIZE):
+        end = min(start + BATCH_SIZE, len(texts))
+        scores = score_batch(model, texts[start:end])
+        out_ids.extend(ids[start:end])
         for c in TOXICITY_COLS:
             out_scores[c].extend(scores[c])
 
@@ -93,10 +66,14 @@ TABLES = [
 
 
 def main():
-    print("Loading models...")
-    models = load_models()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--device", default="cuda:0", help="cuda:N or cpu")
+    args = ap.parse_args()
 
-    for sub in ("whowouldwin"):
+    print(f"Loading model on {args.device}...")
+    model = Detoxify("original", device=args.device)
+
+    for sub in ("whowouldwin",):
       for table, src_name, out_name in TABLES:
         src_path = DATA_DIR / sub / src_name
         out_path = SCORES_DIR / sub / out_name
@@ -131,7 +108,7 @@ def main():
 
             print(f"  chunk {chunk_start:>7d}–{chunk_end:<7d} ...", end="", flush=True)
             ct = time.time()
-            scores_df = score_all(models, chunk_ids, chunk_texts)
+            scores_df = score_all(model, chunk_ids, chunk_texts)
             scores_df = scores_df.with_columns(
                 pl.lit(sub).alias("subreddit"),
                 pl.lit(table).alias("table"),
