@@ -1,0 +1,22 @@
+{
+  "subreddit": "whowouldwin",
+  "roster": "/home/lorenz/cmss-project/.claude/worktrees/experiment-v2/experiment/roster_whowouldwin.parquet",
+  "n_threads": 3000,
+  "reps": 1,
+  "backend": "vllm",
+  "model": "Qwen/Qwen3.6-27B",
+  "seed_n": 3,
+  "temperature": 1.0,
+  "repetition_penalty": null,
+  "frequency_penalty": 0.0,
+  "presence_penalty": 0.0,
+  "no_think": true,
+  "max_sim_length": 40,
+  "thread_head": 15,
+  "thread_tail": 15,
+  "n_comments": 54780,
+  "jobs": 3000,
+  "failed": 0,
+  "elapsed_seconds": 8069.1,
+  "git": "130ab2c2cc7a004512a21faaaaaf7f236bc589c2"
+}

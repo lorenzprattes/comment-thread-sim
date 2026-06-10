@@ -149,7 +149,7 @@ def main() -> None:
         sid = meta["submission_id"]
         sub_row = sub_index.get(sid)
         if sub_row is None:
-            return []
+            return [], None
         thread = comments.filter(pl.col("submission_id") == sid).sort("position")
         seed_rows = thread.head(seed_n)
         rest_rows = thread.slice(seed_n)
@@ -177,6 +177,7 @@ def main() -> None:
             thread_tail=args.thread_tail,
         )
         out = sim.run()
+        stats = {"submission_id": sid, "rep": rep, "seed_bracket": meta["seed_bracket"], **sim.stats}
         return [
             {
                 "subreddit": args.subreddit,
@@ -190,7 +191,7 @@ def main() -> None:
                 "seed_bracket": meta["seed_bracket"],
             }
             for c in out
-        ]
+        ], stats
 
     run_id = args.run_id or time.strftime("%Y%m%dT%H%M%S")
     out_dir = Path(args.output_root) / run_id
@@ -198,12 +199,15 @@ def main() -> None:
 
     print(f"Running {len(jobs)} thread x rep jobs (backend={args.backend})...")
     t0 = time.monotonic()
-    records, done, failed = [], 0, 0
+    records, stats_rows, done, failed = [], [], 0, 0
     with ThreadPoolExecutor(max_workers=args.max_concurrent) as pool:
         futures = [pool.submit(run_one, j) for j in jobs]
         for fut in as_completed(futures):
             try:
-                records.extend(fut.result())
+                recs, stats = fut.result()
+                records.extend(recs)
+                if stats is not None:
+                    stats_rows.append(stats)
             except Exception as exc:
                 failed += 1
                 print(f"  [job failed] {exc}")
@@ -214,6 +218,7 @@ def main() -> None:
 
     out_path = out_dir / "comments.parquet"
     pl.DataFrame(records).write_parquet(out_path)
+    pl.DataFrame(stats_rows).write_parquet(out_dir / "thread_stats.parquet")
 
     metadata = {
         "subreddit": args.subreddit,

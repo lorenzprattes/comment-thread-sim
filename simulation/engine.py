@@ -79,15 +79,26 @@ class ThreadSimulation:
         }
 
     def run(self) -> list[SimComment]:
+        # attrition accounting, written to thread_stats.parquet by the runner
+        self.stats = {
+            "events": len(self.author_sequence),
+            "generated": 0,
+            "dropped": 0,           # all retries produced no usable body
+            "rooted_fallback": 0,   # usable body but target never resolved -> root
+            "truncated_at_event": None,  # event index where an exception killed the thread
+        }
         out: list[SimComment] = []
-        for author in self.author_sequence:
+        for event_i, author in enumerate(self.author_sequence):
             agent = self.agents[author]
             try:
                 comment = self._one_reply(agent)
             except Exception:
+                self.stats["truncated_at_event"] = event_i
                 break
             if comment is None:
+                self.stats["dropped"] += 1
                 continue
+            self.stats["generated"] += 1
             self.comments.append(comment)
             out.append(SimComment(
                 comment_id=comment.comment_id,
@@ -103,23 +114,35 @@ class ThreadSimulation:
             agent.user, self.submission, self.comments, self.subreddit,
             self.thread_head, self.thread_tail,
         )
+        fallback_body = None  # valid body whose target we couldn't resolve
         for _ in range(self.max_retries):
             raw = self.llm.chat(messages)
             cleaned = strip_think(raw)
-            target_comment, body = parse_reply(cleaned, flat)
-            if _is_valid_reply(body):
-                parent_id = (
-                    target_comment.comment_id
-                    if target_comment is not None
-                    else self.submission.post_id
-                )
-                return Comment(
-                    comment_id=str(uuid.uuid4()),
-                    post_id=self.submission.post_id,
-                    parent_id=parent_id,
-                    author=agent.username,
-                    body=body,
-                    tick=len(self.comments),
-                    is_real=False,
-                )
+            target_comment, body, target_ok = parse_reply(cleaned, flat)
+            if not _is_valid_reply(body):
+                continue
+            if target_ok:
+                return self._make_comment(target_comment, agent, body)
+            if fallback_body is None:
+                fallback_body = body
+        # bad target on every attempt: keep the content, attach to root
+        if fallback_body is not None:
+            self.stats["rooted_fallback"] += 1
+            return self._make_comment(None, agent, fallback_body)
         return None
+
+    def _make_comment(self, target_comment: Comment | None, agent: SimulatedAgent, body: str) -> Comment:
+        parent_id = (
+            target_comment.comment_id
+            if target_comment is not None
+            else self.submission.post_id
+        )
+        return Comment(
+            comment_id=str(uuid.uuid4()),
+            post_id=self.submission.post_id,
+            parent_id=parent_id,
+            author=agent.username,
+            body=body,
+            tick=len(self.comments),
+            is_real=False,
+        )

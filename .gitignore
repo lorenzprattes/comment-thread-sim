@@ -7,11 +7,12 @@ __marimo__/
 data/*.parquet
 data/*.jsonl
 data/retrieval/
-runs/experiment/smoke*
-runs/experiment/*elided
+!runs/experiment/mistral-small-3.2-24b_v2
+!runs/experiment/qwen3.6-27b_v2
 
 git-lfs-3.5.1/
 
 # ignore everything under scripts/ except the toxicity scorer
 scripts/*
 !scripts/score_toxicity.py
+report/

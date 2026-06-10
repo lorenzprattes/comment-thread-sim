@@ -29,7 +29,12 @@ _TAG_RE = re.compile(r"</?(?:reply|target|feed|action)>", re.IGNORECASE)
 _TARGET_BLOCK_RE = re.compile(r"<target>.*?</target>", re.DOTALL | re.IGNORECASE)
 
 
-def parse_reply(text: str, flat_comments: list[Comment]) -> tuple[Comment | None, str]:
+def parse_reply(text: str, flat_comments: list[Comment]) -> tuple[Comment | None, str, bool]:
+    """-> (parent comment or None for root, body, target_ok).
+
+    target_ok=False means the model named a target we could not resolve (so the
+    engine can retry instead of silently rooting the comment).
+    """
     target_m = re.search(r"<target>(.*?)</target>", text, re.DOTALL)
     target_str = target_m.group(1).strip() if target_m else "[root]"
 
@@ -44,19 +49,20 @@ def parse_reply(text: str, flat_comments: list[Comment]) -> tuple[Comment | None
     # Drop any stray/nested structural tags and leftover target blocks.
     body = _TARGET_BLOCK_RE.sub("", body)
     body = _TAG_RE.sub("", body).strip()
-    return _resolve_target(target_str, flat_comments), body
+    target, target_ok = _resolve_target(target_str, flat_comments)
+    return target, body, target_ok
 
 
-def _resolve_target(text: str, flat_comments: list[Comment]) -> Comment | None:
+def _resolve_target(text: str, flat_comments: list[Comment]) -> tuple[Comment | None, bool]:
     stripped = text.strip()
     if re.match(r"^\[?root\]?$", stripped, re.IGNORECASE):
-        return None
+        return None, True
     m = re.match(r"\[?C(\d+)\]?", stripped, re.IGNORECASE)
     if m:
         idx = int(m.group(1)) - 1
         if 0 <= idx < len(flat_comments):
-            return flat_comments[idx]
-    return None
+            return flat_comments[idx], True
+    return None, False
 
 
 def _is_valid_reply(body: str) -> bool:
