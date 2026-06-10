@@ -25,7 +25,7 @@ def strip_think(text: str) -> str:
     return text.strip()
 
 
-_TAG_RE = re.compile(r"</?(?:reply|target|feed|action)>", re.IGNORECASE)
+_TAG_RE = re.compile(r"</?(?:reply|target)>", re.IGNORECASE)
 _TARGET_BLOCK_RE = re.compile(r"<target>.*?</target>", re.DOTALL | re.IGNORECASE)
 
 

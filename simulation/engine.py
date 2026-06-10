@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from .core import Comment, Post, SimulatedAgent, User, UserTrace
+from .core import Comment, Post, User, UserTrace
 from .llm import LLMClient
 from .prompts import build_reply_messages
 from .strategy import _is_valid_reply, parse_reply, strip_think
@@ -27,22 +27,19 @@ class SimComment:
 
 
 def _build_user(username: str, profile: dict) -> User:
-    def _traces(raw: list, default_is_post: bool) -> list[UserTrace]:
-        out = []
-        for item in raw:
-            if isinstance(item, dict):
-                out.append(UserTrace(
-                    text=item.get("text", ""),
-                    parent_context=item.get("parent_context"),
-                    is_post=item.get("is_post", default_is_post),
-                ))
-            elif isinstance(item, str):
-                out.append(UserTrace(text=item, parent_context=None, is_post=default_is_post))
-        return out
+    def _traces(raw: list) -> list[UserTrace]:
+        return [
+            UserTrace(
+                text=item["text"],
+                parent_context=item["parent_context"],
+                is_post=item["is_post"],
+            )
+            for item in raw
+        ]
     return User(
         username=username,
-        trace_posts=_traces(profile.get("recent_posts", []), True),
-        trace_comments=_traces(profile.get("recent_comments", []), False),
+        trace_posts=_traces(profile.get("recent_posts", [])),
+        trace_comments=_traces(profile.get("recent_comments", [])),
     )
 
 
@@ -74,7 +71,7 @@ class ThreadSimulation:
         self.author_sequence = author_sequence
 
         self.agents = {
-            name: SimulatedAgent(_build_user(name, profiles.get(name, {})))
+            name: _build_user(name, profiles.get(name, {}))
             for name in set(author_sequence)
         }
 
@@ -92,7 +89,8 @@ class ThreadSimulation:
             agent = self.agents[author]
             try:
                 comment = self._one_reply(agent)
-            except Exception:
+            except Exception as exc:
+                print(f"  [thread truncated] {self.submission.post_id} event {event_i}: {exc}")
                 self.stats["truncated_at_event"] = event_i
                 break
             if comment is None:
@@ -109,9 +107,9 @@ class ThreadSimulation:
             ))
         return out
 
-    def _one_reply(self, agent: SimulatedAgent) -> Comment | None:
+    def _one_reply(self, agent: User) -> Comment | None:
         messages, flat = build_reply_messages(
-            agent.user, self.submission, self.comments, self.subreddit,
+            agent, self.submission, self.comments, self.subreddit,
             self.thread_head, self.thread_tail,
         )
         fallback_body = None  # valid body whose target we couldn't resolve
@@ -131,7 +129,7 @@ class ThreadSimulation:
             return self._make_comment(None, agent, fallback_body)
         return None
 
-    def _make_comment(self, target_comment: Comment | None, agent: SimulatedAgent, body: str) -> Comment:
+    def _make_comment(self, target_comment: Comment | None, agent: User, body: str) -> Comment:
         parent_id = (
             target_comment.comment_id
             if target_comment is not None
@@ -143,6 +141,4 @@ class ThreadSimulation:
             parent_id=parent_id,
             author=agent.username,
             body=body,
-            tick=len(self.comments),
-            is_real=False,
         )

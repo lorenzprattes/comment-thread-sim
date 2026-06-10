@@ -20,20 +20,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import polars as pl
-from dotenv import load_dotenv
 
 from experiment.data import load_scored_comments, load_scored_submissions
 from simulation.core import Comment, Post
 from simulation.llm import EchoClient, OpenAIClient
 from simulation.profiles import (
-    _normalize_comments,
-    _normalize_submissions,
     build_profiles_for_authors,
+    normalize_comments,
+    normalize_submissions,
 )
 from simulation.engine import ThreadSimulation
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(PROJECT_ROOT / ".env")
 
 _FULLNAME_PREFIX = ("t1_", "t3_")
 VLLM_DEFAULT_BASE_URL = "http://localhost:8000/v1"
@@ -80,8 +78,6 @@ def _make_post(row: dict) -> Post:
         author=str(row.get("author") or ""),
         title=str(row.get("title") or ""),
         body=str(row.get("selftext") or ""),
-        tick=-1,
-        is_real=True,
     )
 
 
@@ -92,8 +88,6 @@ def _make_seed_comment(row: dict) -> Comment:
         parent_id=_strip_prefix(str(row.get("parent_id") or row["submission_id"])),
         author=str(row.get("author") or ""),
         body=str(row.get("body") or ""),
-        tick=int(row["position"]),
-        is_real=True,
     )
 
 
@@ -132,8 +126,8 @@ def main() -> None:
     print(f"Loading {args.subreddit} data + profiles...")
     comments = load_scored_comments(args.subreddit)
     submissions = load_scored_submissions(args.subreddit)
-    subs_norm = _normalize_submissions(str(PROJECT_ROOT / "data" / "parquet" / args.subreddit / "submissions.parquet"))
-    cmts_norm = _normalize_comments(str(PROJECT_ROOT / "data" / "parquet" / args.subreddit / "comments.parquet"))
+    subs_norm = normalize_submissions(str(PROJECT_ROOT / "data" / "parquet" / args.subreddit / "submissions.parquet"))
+    cmts_norm = normalize_comments(str(PROJECT_ROOT / "data" / "parquet" / args.subreddit / "comments.parquet"))
 
     sub_index = {r["id"]: r for r in submissions.iter_rows(named=True)}
     llm = _build_llm(args)
@@ -149,7 +143,7 @@ def main() -> None:
         sid = meta["submission_id"]
         sub_row = sub_index.get(sid)
         if sub_row is None:
-            return [], None
+            raise RuntimeError(f"submission {sid} from the sample is missing in the scored data")
         thread = comments.filter(pl.col("submission_id") == sid).sort("position")
         seed_rows = thread.head(seed_n)
         rest_rows = thread.slice(seed_n)

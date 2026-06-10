@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .core import truncate
+
 if TYPE_CHECKING:
     from .core import Comment, Post, User, UserTrace
 
 
 ITEM_CHAR_CAP = 600
+TRACE_PARENT_CAP = 120
 
 REPLY_INSTRUCTION = (
     "Write the comment this user adds to the thread. "
@@ -18,19 +21,12 @@ REPLY_INSTRUCTION = (
 )
 
 
-def _truncate(text: str, cap: int = ITEM_CHAR_CAP) -> str:
-    text = text.strip()
-    if len(text) <= cap:
-        return text
-    return text[:cap].rstrip() + "..."
-
-
 def _format_trace(trace: UserTrace, index: int, default_sub: str) -> str:
     sub_part = f"r/{default_sub} · " if default_sub else ""
-    text = _truncate(trace.text)
+    text = truncate(trace.text, ITEM_CHAR_CAP)
     if trace.is_post:
         return f'[P{index}] {sub_part}"{text}"'
-    parent = f' (re: "{_truncate(trace.parent_context, 120)}")' if trace.parent_context else ""
+    parent = f' (re: "{truncate(trace.parent_context, TRACE_PARENT_CAP)}")' if trace.parent_context else ""
     return f'[P{index}] {sub_part}"{text}"{parent}'
 
 
@@ -49,7 +45,7 @@ THREAD_HEAD = 15
 THREAD_TAIL = 15
 
 
-def _comment_depths(comments: list[Comment], post_id: str) -> dict[str, int]:
+def _comment_depths(comments: list[Comment]) -> dict[str, int]:
     """Reply depth of each comment (1 = top-level), over the full thread."""
     by_id = {c.comment_id: c for c in comments}
     memo: dict[str, int] = {}
@@ -75,7 +71,7 @@ def _render_thread(
     sub_part = f"r/{subreddit} · " if subreddit else ""
     lines = ["<thread>", f'[root] {sub_part}u/{post.author} · "{post.title}"']
     if post.body and post.body.strip():
-        lines.append(f'"{_truncate(post.body)}"')
+        lines.append(f'"{truncate(post.body, ITEM_CHAR_CAP)}"')
 
     # chronological order (comments accumulate in time); elide the middle
     n = len(comments)
@@ -86,14 +82,14 @@ def _render_thread(
         visible = list(comments[:head]) + list(comments[-tail:])
         gap_at = head  # placeholder goes before the tail block
 
-    depths = _comment_depths(comments, post.post_id)
+    depths = _comment_depths(comments)
     flat: list[Comment] = []
     for zero_i, comment in enumerate(visible):
         if zero_i == gap_at:
             lines.append(f"[+{n - head - tail} comments]")
         flat.append(comment)
         indent = "  " * depths.get(comment.comment_id, 1)
-        lines.append(f'{indent}[C{zero_i + 1}] u/{comment.author} · "{_truncate(comment.body)}"')
+        lines.append(f'{indent}[C{zero_i + 1}] u/{comment.author} · "{truncate(comment.body, ITEM_CHAR_CAP)}"')
     lines.append("</thread>")
     return "\n".join(lines), flat
 

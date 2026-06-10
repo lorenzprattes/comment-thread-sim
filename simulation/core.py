@@ -1,4 +1,4 @@
-"""Data structs for the simulation."""
+"""Data structs for the simulation, plus small helpers shared across modules."""
 
 from __future__ import annotations
 
@@ -19,23 +19,12 @@ class User:
     trace_comments: list[UserTrace]
 
 
-class SimulatedAgent:
-    def __init__(self, user: User) -> None:
-        self.user = user
-
-    @property
-    def username(self) -> str:
-        return self.user.username
-
-
 @dataclass
 class Post:
     post_id: str
     author: str
     title: str
     body: str
-    tick: int
-    is_real: bool
 
 
 @dataclass
@@ -45,5 +34,10 @@ class Comment:
     parent_id: str  # post_id for top-level replies, comment_id otherwise
     author: str
     body: str
-    tick: int
-    is_real: bool
+
+
+def truncate(text: str, cap: int) -> str:
+    text = text.strip()
+    if len(text) <= cap:
+        return text
+    return text[:cap].rstrip() + "..."
