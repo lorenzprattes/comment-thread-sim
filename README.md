@@ -1,6 +1,6 @@
 # cmss-project
 
-Preliminary version for the CMSS Project. Data is supplied as parquet files under `data/parquet/` and is tracked with Git LFS. Has a barebone agent-based simulation thing in `simulation/` that lets LLM agents post and comment on a feed seeded from real reddit data.
+CMSS project: we replay real reddit threads from r/whowouldwin with LLM agents and check whether the simulated threads match the real ones in structure (reply-tree depth/branching) and toxicity dynamics (seed-toxicity brackets). Data is supplied as parquet files under `data/parquet/` and is tracked with Git LFS. The simulation engine lives in `simulation/`, the experiment pipeline in `experiment/`, the evaluation in `evaluation.py`.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ sudo apt install git-lfs
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-TRhe enable it for your user:
+Then enable it for your user:
 
 ```bash
 git lfs install
@@ -45,47 +45,65 @@ Gets dependencies
 The analysis is done in marimo notebooks, because marimo is not such a pain in the ass to use when collaborating as is jupyter, see [website](https://marimo.io/).
 
 ```bash
-uv run marimo edit analysis.py
+uv run marimo edit analysis.py     # explore the raw/scored reddit data
+uv run marimo edit evaluation.py   # all results in the report, writes figures to report/figures/
 ```
 
-## Running the simulation (old)
+## Reproducing the experiment
 
-The sim picks the top n most active users in a time window and lets each one decide every tick wether to post or comment, by aksing an LLM. Decisions get logged to `runs/<sub>/<run_id>/decision_log.jsonl`.
+All intermediate outputs are committed (toxicity scores, thread sample, the two evaluated runs under `runs/experiment/*_v2`), so you only need these steps if you want to redo a stage from scratch.
 
-I took the formatting/strucutre of activations/prompts from previous projects, and simplified as much as i could. Activation works based on a bernoulli trial for each agent at evey tick informed by their hourly activations divided by ticks per hour.
+### 1. Score the real data with detoxify
 
-You need an openrouter key (or any openai compatible endpoint) before running. copy `.env.example` to `.env` and fill it in, or just export the var in your shell.
+The real data is already scored, `data/parquet/scores/` is committed, so you can skip this. To redo it:
 
 ```bash
-uv run python -m simulation.run \
-  --subreddit whowouldwin \
-  --seed-start 2022-06-01 --seed-end 2022-06-08 \
-  --days 7 --max-agents 50
+uv run python scripts/score_toxicity.py              # gpu 0 by default
+uv run python scripts/score_toxicity.py --device cpu # slow but works anywhere
 ```
 
-if you wanna test the ting without burning api credits, swap the llm for the stub:
+Writes `data/parquet/scores/<sub>/`. The script resumes, already-scored ids are skipped.
+
+### 2. Build the thread sample
 
 ```bash
-uv run python -m simulation.run ... --llm echo
+uv run python -m experiment.sample_threads --per-bracket 1000
 ```
 
-other flags worth knowing: `--profile-start/--profile-end` to build agent profiles from a different window than the seed, `--ticks-per-day` (default 288 = 5min ticks), `--max-retries` for llm parse failures.
-also if you want to multithread use `--max-concurrent`, only pays off with lots of agents (think more than 5), otherwise it is just sequential as we only activate
+Buckets eligible threads (>= 8 clean comments) into low/mid/high seed-toxicity terciles and samples 1000 per bracket with a fixed rng seed. The sample used for the paper is committed as `experiment/sample_whowouldwin.parquet`.
 
-# Running the new sim: (new)
+### 3. Run the simulation
 
+Test run without burning gpu hours (echo backend, 3 threads):
 
-- create thread roster
-uv run python -m experiment.sample_threads --subreddit whowouldwin
-
-- Test run (echo backend, 3 threads):
+```bash
 uv run python -m experiment.run_experiment --backend echo --limit 3
+```
 
-- fr run (vLLM, a server up locally, openai api tbd):
-uv run python -m experiment.run_experiment --backend vllm --reps 2
-Output lands in runs/experiment/<timestamp>/ 
+A real run talks to a vLLM server (default `http://localhost:8000/v1`). Start one with the model you want (vLLM is not part of this env, install it wherever your gpus live):
 
+```bash
+vllm serve Qwen/Qwen3.6-27B
+```
 
+then run the experiment against it:
 
+```bash
+uv run python -m experiment.run_experiment --backend vllm \
+  --model Qwen/Qwen3.6-27B --no-think \
+  --reps 1 --max-sim-length 40
+```
 
+(`--no-think` only matters for Qwen; drop it for other models.) Output lands in `runs/experiment/<run_id>/` as `comments.parquet`, `thread_stats.parquet` and `run_metadata.json` — the metadata of the two committed runs has the exact config used for the paper. Flags worth knowing: `--sample` for a different thread sample, `--thread-head/--thread-tail` for the context window shown to agents (default 15/15), `--max-concurrent` for parallel threads.
 
+### 4. Score the simulated comments
+
+```bash
+uv run python -m experiment.score_sim runs/experiment/<run_id>/comments.parquet --device cuda:0
+```
+
+Writes `scores.parquet` next to the input, same detoxify model as step 1. `--device cpu` works too, just slow.
+
+### 5. Evaluate
+
+Open `evaluation.py` in marimo (see above). It loads the sample, both runs and the real scored data, and produces every table and figure in the report.
