@@ -267,15 +267,7 @@ def _(alt, mo, obs_threads, pl):
 
 @app.cell
 def _(SCORES_DIR, SUBREDDITS, mo, pl):
-    mo.md(
-        r"""
-        # Controlling for submission toxicity
-
-        The seed→rest correlation could be confounded: a toxic submission may cause
-        *both* toxic seed comments and toxic later comments. Here we control for the
-        submission's own toxicity (scored on **title + selftext**).
-        """
-    )
+    # Controlling for submission toxicity
 
     _dfs = []
     for _sub in SUBREDDITS:
@@ -290,8 +282,6 @@ def _(SCORES_DIR, SUBREDDITS, mo, pl):
 
 @app.cell
 def _(mo, np, obs_submission_tox, obs_thread_tox, pl):
-    mo.md("## Partial correlation: seed → rest, controlling for submission")
-
     from scipy import stats as _sp
 
     def _partial_spearman(x, y, z):
@@ -329,8 +319,7 @@ def _(mo, np, obs_submission_tox, obs_thread_tox, pl):
 
     mo.vstack([
         mo.md(
-            "If the partial ρ stays close to the raw ρ, the seed effect is **not** "
-            "explained away by submission toxicity."
+            "partial ρ staying close to the raw ρ -> the seed effect is not explained away by submission toxicity."
         ),
         mo.ui.table(pl.DataFrame(_rows), selection=None),
     ])
@@ -374,10 +363,6 @@ def _(mo, np, obs_ctrl, pl):
             })
 
     mo.vstack([
-        mo.md(
-            "Within each submission-toxicity tercile, submission toxicity is roughly "
-            "constant — a surviving seed effect here is *not* a submission artifact."
-        ),
         mo.ui.table(pl.DataFrame(_rows), selection=None),
     ])
     return

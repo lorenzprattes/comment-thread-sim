@@ -146,8 +146,8 @@ def data(MAX_POS, MODELS, RUNS, SAMPLE, SEED_N, SUBREDDIT, mo, pl):
     mo.md(
         f"**{len(gabm):,}** simulated comments ({gabm['model'].n_unique()} models) vs "
         f"**{len(_gt):,}** real comments across {_gt['submission_id'].n_unique():,} threads "
-        f"({len(_seed):,} of them seed). The sims have fewer comments than the real window "
-        f"because comments from deleted accounts and bots are not simulated."
+        f"({len(_seed):,} of them seed). Deleted accounts and bots are dropped before "
+        f"numbering, so each model covers every real post-seed comment in the window."
     )
     return (threads,)
 
@@ -190,6 +190,38 @@ def rq1(Counter, mo, np, pl, threads):
     )
     mo.ui.table(structure_summary, selection=None)
     return (structure,)
+
+
+@app.cell
+def rq1_wilcoxon(MODELS, mo, pl, structure):
+    from scipy.stats import wilcoxon
+
+    # the design is paired: every simulated thread replays exactly one real thread,
+    # so we test the per-thread (sim - real) differences rather than pooled distributions
+    _gt = structure.filter(pl.col("source") == "ground truth").select(
+        "submission_id",
+        pl.col("max_depth").alias("gt_depth"),
+        pl.col("branching").alias("gt_branching"),
+    )
+    wilcoxon_rows = []
+    for _m in MODELS:
+        _d = structure.filter(pl.col("source") == _m).join(_gt, on="submission_id", how="inner")
+        for _metric, _gt_col in (("max_depth", "gt_depth"), ("branching", "gt_branching")):
+            _res = wilcoxon(_d[_metric].to_numpy(), _d[_gt_col].to_numpy())
+            wilcoxon_rows.append({
+                "model": _m,
+                "metric": _metric,
+                "n": len(_d),
+                "median_diff": float((_d[_metric] - _d[_gt_col]).median()),
+                "W": float(_res.statistic),
+                "p": f"{_res.pvalue:.2e}",
+            })
+    wilcoxon_structure = pl.DataFrame(wilcoxon_rows)
+    mo.vstack([
+        mo.md("### Wilcoxon signed-rank: per-thread structure, model vs ground truth (paired)"),
+        mo.ui.table(wilcoxon_structure, selection=None),
+    ])
+    return
 
 
 @app.cell
@@ -298,14 +330,14 @@ def figs_gradient(
         _ax.set_xlabel("seed toxicity bracket")
         _ax.set_ylabel(ylabel)
         _ax.set_title(title)
-        _ax.legend()
+        _ax.legend(loc="upper left")
         return save_fig(_fig, name)
 
     mo.vstack([
         _bars("toxic_rate", f"share of comments with toxicity > {TOXIC}",
-              "Contagion gradient: toxic rate by seed bracket", True, "share-of-toxic-comments"),
+              "Toxic rate by seed bracket", True, "share-of-toxic-comments"),
         _bars("mean_toxicity", "mean outcome toxicity",
-              "Contagion gradient: mean toxicity by seed bracket", False, "mean-toxicity-comments"),
+              "Mean toxicity by seed bracket", False, "mean-toxicity-comments"),
     ])
     return
 
